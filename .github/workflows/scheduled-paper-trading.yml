@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
   schedule:
-    # Poll every 15 minutes so missed/delayed hourly triggers are less disruptive.
-    - cron: "*/15 * * * *"
+    # Run shortly after each hourly candle closes; avoid three idle polls per hour.
+    - cron: "5 * * * *"
   workflow_dispatch:
 
 permissions:
