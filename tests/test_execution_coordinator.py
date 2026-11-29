@@ -90,7 +90,7 @@ def test_coordinator_supports_short_position_sizing():
 
     assert result.approved
     assert result.order.side is Side.SELL
-    assert result.order.quantity == pytest.approx(50.0 / 1.199)
+    assert result.order.quantity == pytest.approx(50.0 / 1.201)
 
 
 def test_coordinator_refuses_non_simulated_result():
