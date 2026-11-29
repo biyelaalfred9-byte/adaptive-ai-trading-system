@@ -16,6 +16,7 @@ from trading_system.execution.base import ExecutionAdapter
 from trading_system.journal import TradeJournal
 from trading_system.risk import RiskGate, RiskSnapshot
 from trading_system.portfolio import PaperPortfolio
+from trading_system.risk_sizing import risk_to_quantity
 
 
 @dataclass(frozen=True)
@@ -77,16 +78,21 @@ class PaperTradingCoordinator:
                 results.append(CandidateResult(signal, False, decision.reason))
                 continue
 
-            risk_fraction = min(
-                self.risk_config.risk_per_trade,
-                self.risk_config.hard_risk_cap,
+            # Paper execution assumptions: 10 bps fee on entry and exit.
+            # Include both fees in the stop-risk budget and cap spot notional at 1x.
+            sized = risk_to_quantity(
+                equity=current_snapshot.equity,
+                risk_fraction=min(
+                    self.risk_config.risk_per_trade,
+                    self.risk_config.hard_risk_cap,
+                ),
+                entry_price=reference_price,
+                stop_price=signal.stop_loss,
+                side=signal.side,
+                fee_rate=0.001,
+                available_capital=current_snapshot.equity * self.risk_config.max_leverage,
             )
-            risk_budget = current_snapshot.equity * risk_fraction
-            stop_distance = abs(reference_price - signal.stop_loss)
-            risk_quantity = risk_budget / stop_distance
-            max_notional = current_snapshot.equity * self.risk_config.max_leverage
-            notional_quantity = max_notional / reference_price
-            quantity = min(risk_quantity, notional_quantity)
+            quantity = sized.quantity
             if not isfinite(quantity) or quantity <= 0:
                 results.append(CandidateResult(signal, False, "calculated order quantity is invalid"))
                 continue
