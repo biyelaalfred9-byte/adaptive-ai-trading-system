@@ -149,6 +149,33 @@ def test_rejects_invalid_candle_geometry(tmp_path):
 
 
 
+
+def test_trailing_stop_tightens_after_candle_and_applies_next_candle(tmp_path):
+    book = PaperPortfolio(tmp_path / "portfolio.db", starting_equity=1000)
+    order, fill = make_fill(quantity=1, price=100, fee=0)
+    position = book.open_position(order, fill, T0, stop_loss=95, take_profit=130)
+
+    # First candle is evaluated against the original 95 stop. Its high then
+    # activates breakeven, but that updated stop cannot trigger retroactively.
+    first_exits = book.process_candle_exits(
+        "BTC/USDT", 100, 103, 99, 102, at=T0
+    )
+    assert first_exits == []
+    updated = book.update_trailing_stops("BTC/USDT", 103, 99)
+    assert len(updated) == 1
+    assert updated[0].position_id == position.position_id
+    assert updated[0].stop_loss == pytest.approx(100)
+
+    # The tightened stop is active on the following candle.
+    second_exits = book.process_candle_exits(
+        "BTC/USDT", 101, 104, 99.5, 100.5,
+        at=datetime(2026, 11, 21, 11, tzinfo=timezone.utc),
+    )
+    assert len(second_exits) == 1
+    assert second_exits[0].reason == "stop_loss"
+    assert book.open_positions() == []
+
+
 def test_max_holding_period_closes_position_at_candle_close(tmp_path):
     from datetime import timedelta
 
