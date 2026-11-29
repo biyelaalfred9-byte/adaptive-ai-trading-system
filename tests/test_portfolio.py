@@ -155,8 +155,9 @@ def test_trailing_stop_tightens_after_candle_and_applies_next_candle(tmp_path):
     order, fill = make_fill(quantity=1, price=100, fee=0)
     position = book.open_position(order, fill, T0, stop_loss=95, take_profit=130)
 
-    # First candle is evaluated against the original 95 stop. Its high then
-    # activates breakeven, but that updated stop cannot trigger retroactively.
+    # First candle is evaluated against the original 95 stop. Its +3% high
+    # activates both breakeven and the 1% trailing stop; the update applies
+    # only from the next candle.
     first_exits = book.process_candle_exits(
         "BTC/USDT", 100, 103, 99, 102, at=T0
     )
@@ -164,7 +165,7 @@ def test_trailing_stop_tightens_after_candle_and_applies_next_candle(tmp_path):
     updated = book.update_trailing_stops("BTC/USDT", 103, 99)
     assert len(updated) == 1
     assert updated[0].position_id == position.position_id
-    assert updated[0].stop_loss == pytest.approx(100)
+    assert updated[0].stop_loss == pytest.approx(103 * 0.99)
 
     # The tightened stop is active on the following candle.
     second_exits = book.process_candle_exits(
