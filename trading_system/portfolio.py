@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .domain import ExecutionResult, OrderRequest, Side
 from .risk import RiskSnapshot
+from .trailing_stop import TrailingStopConfig, TrailingStopState, update_trailing_stop
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,10 @@ class PaperPortfolio:
                     db.execute(f"ALTER TABLE positions ADD COLUMN {name} REAL")
             db.execute("""CREATE INDEX IF NOT EXISTS idx_positions_status
                           ON positions(status, opened_at)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS trailing_states (
+                position_id TEXT PRIMARY KEY, best_price REAL NOT NULL,
+                trailing_active INTEGER NOT NULL, breakeven_active INTEGER NOT NULL
+            )""")
 
     def _connect(self):
         db = sqlite3.connect(self.path)
@@ -126,6 +131,10 @@ class PaperPortfolio:
                 (position.position_id, position.symbol, position.side.value,
                  position.quantity, position.entry_price, position.entry_fee,
                  timestamp.isoformat(), stop_loss, take_profit))
+            if stop_loss is not None:
+                db.execute("""INSERT INTO trailing_states
+                    (position_id,best_price,trailing_active,breakeven_active)
+                    VALUES(?,?,0,0)""", (position.position_id, execution.average_price))
         return position
 
     def close_position(self, position_id: str, exit_price: float,
@@ -209,6 +218,58 @@ class PaperPortfolio:
             events.append(ExitEvent(row["position_id"], symbol, reason, exit_price,
                                     fee, pnl, timestamp))
         return events
+
+
+    def update_trailing_stops(self, symbol: str, candle_high: float,
+                              candle_low: float,
+                              config: TrailingStopConfig | None = None) -> list[Position]:
+        """Update surviving positions after a completed candle.
+
+        The new stop is written only after process_candle_exits has evaluated
+        the candle against the prior stop, so it cannot trigger retroactively
+        inside the same candle. The tightened stop is effective next candle.
+        """
+        config = config or TrailingStopConfig()
+        with self._connect() as db:
+            rows = db.execute("""SELECT p.*, t.best_price, t.trailing_active,
+                t.breakeven_active FROM positions p
+                JOIN trailing_states t USING(position_id)
+                WHERE p.status='open' AND p.symbol=?""", (symbol,)).fetchall()
+            updated = []
+            for row in rows:
+                state = TrailingStopState(
+                    side=Side(row["side"]), entry_price=row["entry_price"],
+                    initial_stop=row["stop_loss"] if not row["breakeven_active"] else (
+                        row["stop_loss"] if row["trailing_active"] else row["stop_loss"]
+                    ),
+                    stop_price=row["stop_loss"], best_price=row["best_price"],
+                    trailing_active=bool(row["trailing_active"]),
+                    breakeven_active=bool(row["breakeven_active"]),
+                )
+                # Preserve the original loss-side stop as the baseline. Once
+                # moved, the current stop is already tighter and remains so.
+                if state.side is Side.BUY:
+                    baseline = min(state.stop_price, state.entry_price)
+                else:
+                    baseline = max(state.stop_price, state.entry_price)
+                state = TrailingStopState(
+                    state.side, state.entry_price, baseline, state.stop_price,
+                    state.best_price, state.trailing_active, state.breakeven_active,
+                )
+                next_state = update_trailing_stop(state, candle_high, candle_low, config)
+                db.execute("UPDATE positions SET stop_loss=? WHERE position_id=?",
+                           (next_state.stop_price, row["position_id"]))
+                db.execute("""UPDATE trailing_states SET best_price=?,
+                    trailing_active=?, breakeven_active=? WHERE position_id=?""",
+                    (next_state.best_price, int(next_state.trailing_active),
+                     int(next_state.breakeven_active), row["position_id"]))
+                updated.append(Position(
+                    row["position_id"], row["symbol"], state.side, row["quantity"],
+                    row["entry_price"], row["entry_fee"],
+                    datetime.fromisoformat(row["opened_at"]), next_state.stop_price,
+                    row["take_profit"],
+                ))
+        return updated
 
     def state(self, marks: dict[str, float] | None = None,
               at: datetime | None = None) -> PortfolioState:
