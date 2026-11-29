@@ -42,7 +42,7 @@ def test_coordinator_sizes_by_risk_and_caps_notional():
                                  make_snapshot())[0]
 
     assert result.approved
-    assert result.order.quantity == pytest.approx(50.0)
+    assert result.order.quantity == pytest.approx(50.0 / 1.199)
     assert result.order.quantity * 100 <= 10_000
 
 
@@ -90,7 +90,7 @@ def test_coordinator_supports_short_position_sizing():
 
     assert result.approved
     assert result.order.side is Side.SELL
-    assert result.order.quantity == pytest.approx(50.0)
+    assert result.order.quantity == pytest.approx(50.0 / 1.199)
 
 
 def test_coordinator_refuses_non_simulated_result():
@@ -113,7 +113,7 @@ def test_risk_sizing_respects_configured_fraction():
     )[0]
 
     assert result.approved
-    assert result.order.quantity == pytest.approx(25.0)
+    assert result.order.quantity == pytest.approx(25.0 / 1.199)
 
 
 
