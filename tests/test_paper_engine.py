@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from trading_system.domain import ExecutionResult, Market, OrderRequest, Side, Signal
 from trading_system.execution.coordinator import PaperTradingCoordinator
 from trading_system.execution.paper import PaperExecutor
