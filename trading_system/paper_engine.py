@@ -260,6 +260,11 @@ class PaperTradingEngine:
                 spread_bps=costs.spread_bps, slippage_bps=costs.slippage_bps,
                 max_holding_period=self.max_holding_period,
             ))
+            # Tighten stops only after this candle has been checked against
+            # the previous stop; changes therefore apply from the next candle.
+            self.portfolio.update_trailing_stops(
+                symbol, candle.high, candle.low
+            )
             marks = self._marks(market, symbol, timeframe, candle, at_open=False)
             self.portfolio.state(marks, at=candle.timestamp)
             self._save_cursor(candle)
