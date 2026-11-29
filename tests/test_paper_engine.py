@@ -79,7 +79,8 @@ def test_engine_enters_on_next_candle_open_and_persists_position(tmp_path):
     assert report.entries_filled == 1
     position = portfolio.open_positions()[0]
     assert position.opened_at == T0 + timedelta(hours=2)
-    assert position.stop_loss == 95
+    # The entry candle reached +3%, activating the 1% trailing stop.
+    assert position.stop_loss == pytest.approx(103 * 0.99)
     assert position.take_profit == 110
 
 
