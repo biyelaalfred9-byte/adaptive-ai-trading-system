@@ -1,23 +1,25 @@
 # Reusable component extraction register
 
-All components below are independent implementations and remain standalone. None is wired into the paper engine or a live execution path.
+All components are independent implementations. Status below reflects the paper-only integration as of 2026-11-30. No component is connected to a live execution path.
 
 ## 1. Trailing-stop and break-even state machine
 
 - Reference: [Jesse](https://github.com/jesse-ai/jesse), MIT.
 - Deterministic long/short stop transitions, break-even activation, favorable-extreme tracking and monotonic stop tightening.
 - Stop updates use completed candles and apply to the next candle to avoid look-ahead bias.
+- **Integrated:** paper portfolio and engine; updates after candle exit checks.
 
 ## 2. Execution slippage guard
 
 - Reference: [Hummingbot](https://github.com/hummingbot/hummingbot), Apache-2.0.
 - Depth-weighted VWAP estimator with insufficient-depth and maximum-adverse-slippage rejection.
-- Requires synchronized order-book snapshots; not connected to candle-only feed.
+- Requires synchronized order-book snapshots; **not integrated** because the current paper feed exposes candles only and no synchronized order-book source. Existing paper execution uses fixed, configured slippage assumptions instead.
 
 ## 3. Risk-budgeted position sizing
 
 - Reference: [Jesse position-risk guidance](https://github.com/jesse-ai/jesse/blob/570e983de5fb303b88793f1d1ad25e218ed19dea/jesse/mcp/resources/position_risk.md), MIT.
 - Independent risk-budget sizing includes stop distance, estimated round-trip fees and optional spot-capital cap. No leverage model.
+- **Integrated:** paper coordinator; retains the 0.5% default risk and 1x capital ceiling.
 
 ## 4. Stop-loss cooldown and drawdown protection
 
@@ -27,19 +29,21 @@ All components below are independent implementations and remain standalone. None
 ## 5. Correlation-aware portfolio exposure
 
 - Reference: portfolio-construction/risk-model concepts from [QuantConnect LEAN](https://github.com/QuantConnect/Lean), Apache-2.0.
-- Adds absolute notionals of positions whose supplied historical correlation exceeds a threshold; missing correlations default to zero. Caller must calculate correlations using past-only data.
-- Standalone; does not infer correlation or place orders.
+- Adds absolute notionals of positions whose supplied historical correlation exceeds a threshold; caller must calculate correlations using past-only data.
+- **Integrated:** paper coordinator enforces a 1x gross-exposure ceiling. Until historical correlations are supplied, unknown pairs are conservatively treated as correlated. This is not yet a measured correlation model.
 
 ## 6. Market-data quality validation
 
 - Reference: data-feed validation concepts from [NautilusTrader](https://github.com/nautechsystems/nautilus_trader), LGPL-3.0.
 - Flags non-finite/invalid OHLCV, naive timestamps, duplicates, out-of-order candles and excessive gaps. It never silently repairs data.
+- **Integrated:** market-data service validates provider candles before returning them to storage/strategy code.
 
 ## 7. Order/fill lifecycle manager
 
 - Reference: execution lifecycle concepts from [NautilusTrader](https://github.com/nautechsystems/nautilus_trader), LGPL-3.0.
 - Tracks pending, partial, filled, cancelled and rejected states, weighted average fill price and fees; rejects overfills and terminal-state changes.
 - Simulated state machine only; no exchange connectivity.
+- **Integrated:** paper coordinator confirms simulated fills through the lifecycle state machine before recording positions.
 
 ## 8. Market-regime classifier
 
@@ -51,6 +55,7 @@ All components below are independent implementations and remain standalone. None
 - Reference concepts: chronological walk-forward validation and combinatorial validation research.
 - Creates chronological train/test windows and applies conservative fold-level gates. Uses worst-fold PF and drawdown rather than averages that can hide failure.
 - It is a validation utility, not evidence of strategy profitability. Data splits must be selected before looking at test results.
+- **Research-only:** not part of live or paper order execution; use it to qualify candidates before promoting them to paper testing.
 
 ## License and isolation notes
 
