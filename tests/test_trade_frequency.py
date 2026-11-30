@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from research.trade_frequency import summarize_trade_frequency
+from trading_system.trade_frequency import summarize_trade_frequency
 
 
 def trade_at(value):
