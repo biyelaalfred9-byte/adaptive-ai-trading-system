@@ -70,3 +70,14 @@ NostalgiaForInfinityV5 is the first candidate to reproduce because it has the st
 We have found a serious candidate worth testing, not a proven money-making bot. The public metrics justify reproduction work; the timeframe mismatch, hyperparameter count, limit-order assumptions and trailing-stop realism are the reasons not to deploy it blindly.
 
 No code from this strategy has been copied into the trading system. No live execution has been added or enabled.
+
+## Candidate C — SMAOffsetOptV1 (new shortlist, 2026-11-30)
+
+- Freqle page: https://freqle.org/strategy/bc5862e2126e4cc1
+- Public source path: https://github.com/remiotore/ccxt-freqtrade/blob/main/strategies/SMAOffsetOptV1.py
+- Reported league test: 5m spot, 33 pairs, 2022-01-01 to 2025-01-01, 0.1% fee per side, 10 slots; 205 trades, +41.02%, PF 3.33, 83.9% win rate, max drawdown 4.95%.
+- Reported walk-forward test: 2025-01-01 to 2026-08-01; 52 trades, +17.29%, PF 15.01, max drawdown 0.43%. The quarter breakdown is uneven: 2025 Q1 +1.2%, Q2 and Q3 had no trades, Q4 +10.8%, 2026 Q1 +4.6%, Q2 +0.7%.
+- Reported mechanics: close crosses above SMA(34) × 0.90 to enter; close crosses below EMA(30) × 1.012 to exit; ROI schedule and trailing stop. Freqle's page reports 10 simultaneous slots, 100% peak capital at risk, worst trade -18.56%, and a nominal -50% stoploss. Trailing exits are only evaluated on 5m candles in the league test; 1m detail replay is recommended.
+- Licence check: the public repository root did not expose a LICENSE or COPYING file when checked. Do not copy its source into this project. Treat the public strategy description and published metrics as research leads only; implement an independent minimal reproduction if proceeding.
+- Decision: **best next reproduction candidate, not approved for paper deployment**. Re-test from raw 5m candles with next-open entries, conservative market-fill costs, 1m detail where feasible, max 2 positions, and the existing hard risk rules. Report full-period and untouched 2025–2026 holdout separately. Reject if it cannot remain profitable after costs and within the 5% drawdown ceiling.
+
