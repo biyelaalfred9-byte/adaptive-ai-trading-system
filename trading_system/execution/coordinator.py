@@ -116,7 +116,7 @@ class PaperTradingCoordinator:
                 self.portfolio.open_position(order, execution, signal.created_at,
                                              signal.stop_loss, signal.take_profit)
             if self.journal is not None:
-                self.journal.record(order, execution)
+                self.journal.record(order, execution, entry_time=signal.created_at)
 
             results.append(CandidateResult(
                 signal, True, "approved and filled in paper mode",
