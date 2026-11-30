@@ -213,3 +213,31 @@ def test_max_holding_period_closes_positions_without_stop_or_target(tmp_path):
     assert len(exits) == 1
     assert exits[0].reason == "max_holding_period"
     assert book.open_positions() == []
+
+def test_trailing_stop_survives_portfolio_restart(tmp_path):
+    database = tmp_path / "portfolio.db"
+    book = PaperPortfolio(database, starting_equity=1000)
+    order, fill = make_fill(quantity=1, price=100, fee=0)
+    position = book.open_position(order, fill, T0, stop_loss=95, take_profit=130)
+
+    assert book.process_candle_exits(
+        "BTC/USDT", 100, 103, 99, 102, at=T0
+    ) == []
+    updated = book.update_trailing_stops("BTC/USDT", 103, 99)
+    assert updated[0].stop_loss == pytest.approx(101.97)
+
+    # A fresh portfolio instance simulates the next scheduled process.
+    restarted = PaperPortfolio(database, starting_equity=1000)
+    restored = restarted.open_positions()
+    assert len(restored) == 1
+    assert restored[0].position_id == position.position_id
+    assert restored[0].stop_loss == pytest.approx(101.97)
+
+    exits = restarted.process_candle_exits(
+        "BTC/USDT", 101, 104, 99.5, 100.5,
+        at=T0 + timedelta(hours=1),
+    )
+    assert len(exits) == 1
+    assert exits[0].reason == "stop_loss"
+    assert restarted.open_positions() == []
+
