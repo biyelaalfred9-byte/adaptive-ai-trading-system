@@ -70,6 +70,7 @@ def build_engine(config: dict[str, Any]) -> PaperTradingEngine:
         state_path=config.get("engine_state_database", "paper_engine_state.sqlite3"),
         history_limit=int(config.get("history_limit", 500)),
         max_holding_period_hours=float(config.get("max_holding_period_hours", 12)),
+        signal_filter_mode=config.get("signal_filter_mode", "shadow"),
     )
 
 
@@ -94,14 +95,16 @@ def main() -> None:
             logging.info(
                 "%s %s %s stored=%d available=%d completed=%d processed=%d "
                 "latest=%s latest_completed=%s cursor=%s seeded=%s "
-                "signals=%d entries=%d exits=%d skipped_open_position=%s",
+                "signals=%d entries=%d exits=%d filter_accepted=%d "
+                "filter_rejected=%d skipped_open_position=%s",
                 report.market, report.symbol, report.timeframe,
                 report.candles_stored, report.candles_available,
                 report.candles_completed, report.candles_processed,
                 report.latest_candle_at, report.latest_completed_at,
                 report.cursor_at, report.cursor_seeded,
                 report.signals_generated, report.entries_filled,
-                len(report.exits), report.skipped_existing_position,
+                len(report.exits), report.signals_filter_accepted,
+                report.signals_filter_rejected, report.skipped_existing_position,
             )
             for candidate in report.candidates:
                 logging.info(
