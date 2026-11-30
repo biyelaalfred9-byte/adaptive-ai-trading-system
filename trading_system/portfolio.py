@@ -79,6 +79,8 @@ class PaperPortfolio:
             for name in ("stop_loss", "take_profit"):
                 if name not in columns:
                     db.execute(f"ALTER TABLE positions ADD COLUMN {name} REAL")
+            if "exit_reason" not in columns:
+                db.execute("ALTER TABLE positions ADD COLUMN exit_reason TEXT")
             db.execute("""CREATE INDEX IF NOT EXISTS idx_positions_status
                           ON positions(status, opened_at)""")
             db.execute("""CREATE TABLE IF NOT EXISTS trailing_states (
@@ -139,7 +141,8 @@ class PaperPortfolio:
 
     def close_position(self, position_id: str, exit_price: float,
                        exit_fee: float = 0.0,
-                       closed_at: datetime | None = None) -> float:
+                       closed_at: datetime | None = None,
+                       exit_reason: str = "manual") -> float:
         if not isfinite(exit_price) or exit_price <= 0:
             raise ValueError("exit_price must be positive and finite")
         if not isfinite(exit_fee) or exit_fee < 0:
@@ -154,8 +157,8 @@ class PaperPortfolio:
             pnl = ((exit_price - row["entry_price"]) * row["quantity"] * direction
                    - row["entry_fee"] - exit_fee)
             db.execute("""UPDATE positions SET status='closed',exit_price=?,exit_fee=?,
-                closed_at=?,realized_pnl=? WHERE position_id=?""",
-                (exit_price, exit_fee, timestamp.isoformat(), pnl, position_id))
+                closed_at=?,realized_pnl=?,exit_reason=? WHERE position_id=?""",
+                (exit_price, exit_fee, timestamp.isoformat(), pnl, exit_reason, position_id))
         return pnl
 
     def process_candle_exits(self, symbol: str, open_price: float, high: float,
@@ -214,7 +217,9 @@ class PaperPortfolio:
             adverse_cost = raw_exit * (spread_bps / 20_000 + slippage_bps / 10_000)
             exit_price = raw_exit + direction * adverse_cost
             fee = row["quantity"] * exit_price * fee_bps / 10_000
-            pnl = self.close_position(row["position_id"], exit_price, fee, timestamp)
+            pnl = self.close_position(
+                row["position_id"], exit_price, fee, timestamp, exit_reason=reason
+            )
             events.append(ExitEvent(row["position_id"], symbol, reason, exit_price,
                                     fee, pnl, timestamp))
         return events
@@ -317,6 +322,29 @@ class PaperPortfolio:
         state = self.state(marks, at)
         return RiskSnapshot(state.equity, state.daily_pnl,
                             state.current_drawdown, state.open_positions)
+
+    def closed_trades(self):
+        """Return closed paper trades in the format required by entry protections."""
+        from .protections import ClosedTrade
+        with self._connect() as db:
+            rows = db.execute("""
+                SELECT symbol,entry_price,quantity,opened_at,closed_at,
+                       realized_pnl,exit_reason
+                FROM positions WHERE status='closed' AND closed_at IS NOT NULL
+                ORDER BY closed_at
+            """).fetchall()
+        return [
+            ClosedTrade(
+                symbol=row["symbol"],
+                closed_at=datetime.fromisoformat(row["closed_at"]),
+                net_profit_pct=(
+                    row["realized_pnl"] / (row["entry_price"] * row["quantity"])
+                    if row["entry_price"] * row["quantity"] else 0.0
+                ),
+                exit_reason=row["exit_reason"] or "manual",
+            )
+            for row in rows
+        ]
 
     def open_positions(self) -> list[Position]:
         with self._connect() as db:
