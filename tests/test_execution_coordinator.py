@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -166,3 +166,25 @@ def test_coordinator_blocks_excess_correlated_portfolio_exposure(tmp_path):
     )[0]
     assert not result.approved
     assert "portfolio exposure blocked" in result.reason
+
+
+def test_coordinator_enforces_stoploss_cooldown_from_closed_paper_trades(tmp_path):
+    portfolio = PaperPortfolio(tmp_path / "cooldown.db", starting_equity=10_000)
+    now = datetime.now(timezone.utc)
+    for hours_ago in (3, 2, 1):
+        opened = now - timedelta(hours=hours_ago)
+        order = OrderRequest("BTC/USDT", Side.BUY, 1, 100)
+        fill = ExecutionResult(
+            f"loss-{hours_ago}", "filled", 1, 100, simulated=True
+        )
+        position = portfolio.open_position(order, fill, opened, 90, 120)
+        portfolio.close_position(
+            position.position_id, 89, closed_at=opened + timedelta(minutes=5),
+            exit_reason="stop_loss",
+        )
+    coordinator = PaperTradingCoordinator(RecordingExecutor(), portfolio=portfolio)
+    result = coordinator.process(
+        [make_signal()], {"BTC/USDT": 100}, make_snapshot()
+    )[0]
+    assert not result.approved
+    assert "stop-loss cooldown active" in result.reason
