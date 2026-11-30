@@ -128,3 +128,16 @@ def test_coordinator_persists_filled_position_to_portfolio(tmp_path):
     state = portfolio.state({"BTC/USDT": 100})
     assert state.open_positions == 1
     assert portfolio.open_positions()[0].symbol == "BTC/USDT"
+
+def test_coordinator_blocks_new_entries_above_hard_drawdown_limit():
+    executor = RecordingExecutor()
+    coordinator = PaperTradingCoordinator(executor)
+    result = coordinator.process(
+        [make_signal()], {"BTC/USDT": 100},
+        make_snapshot(current_drawdown=0.0518),
+    )[0]
+
+    assert not result.approved
+    assert "drawdown" in result.reason
+    assert executor.orders == []
+
