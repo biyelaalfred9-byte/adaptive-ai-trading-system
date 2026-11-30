@@ -1,4 +1,5 @@
 from datetime import datetime, timezone, timedelta
+from math import nan
 import pytest
 from trading_system.market_data.models import Candle
 from trading_system.market_data.service import MarketDataService
@@ -11,10 +12,12 @@ class FakeProvider:
         return self.data[:limit]
 
 
-def candle(offset=0):
+def candle(offset=0, **overrides):
+    values = dict(open=100, high=110, low=90, close=105, volume=12)
+    values.update(overrides)
     return Candle("crypto", "BTC/USDT", "1h",
         datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=offset),
-        100, 110, 90, 105, 12)
+        **values)
 
 
 def test_service_returns_chronological_candles():
@@ -38,3 +41,14 @@ def test_candle_rejects_invalid_ohlc():
     with pytest.raises(ValueError, match="high is inconsistent"):
         Candle("crypto", "BTC/USDT", "1h", datetime.now(timezone.utc),
                100, 99, 90, 105, 1)
+
+
+@pytest.mark.parametrize("overrides,issue", [
+    ({"close": nan}, "non_finite"),
+    ({"volume": nan}, "non_finite"),
+    ({"volume": -1}, "invalid_value"),
+])
+def test_service_rejects_invalid_ohlcv_before_returning(overrides, issue):
+    service = MarketDataService(crypto=FakeProvider([candle(0, **overrides)]))
+    with pytest.raises(ValueError, match=issue):
+        service.candles("crypto", "BTC/USDT")
