@@ -12,6 +12,7 @@ from trading_system.execution.fill_manager import Fill, OrderState, OrderStatus
 from trading_system.journal import TradeJournal
 from trading_system.portfolio import PaperPortfolio
 from trading_system.portfolio_exposure import ExposurePosition, PortfolioExposureGuard
+from trading_system.protections import ProtectionConfig, stoploss_cooldown
 from trading_system.risk import RiskGate, RiskSnapshot
 from trading_system.risk_sizing import risk_to_quantity
 
@@ -37,6 +38,7 @@ class PaperTradingCoordinator:
         risk_gate: RiskGate | None = None,
         portfolio: PaperPortfolio | None = None,
         exposure_guard: PortfolioExposureGuard | None = None,
+        protection_config: ProtectionConfig | None = None,
     ) -> None:
         self.executor = executor
         self.journal = journal
@@ -44,6 +46,7 @@ class PaperTradingCoordinator:
         self.risk_gate = risk_gate or RiskGate(self.risk_config)
         self.portfolio = portfolio
         self.exposure_guard = exposure_guard or PortfolioExposureGuard(max_fraction=0.30)
+        self.protection_config = protection_config or ProtectionConfig()
 
     def process(
         self,
@@ -71,6 +74,20 @@ class PaperTradingCoordinator:
                     signal, False, "stop-loss and take-profit must bracket price in trade direction"
                 ))
                 continue
+
+            if self.portfolio is not None:
+                cooldown = stoploss_cooldown(
+                    self.portfolio.closed_trades(),
+                    signal.created_at,
+                    self.protection_config,
+                    symbol=signal.symbol,
+                )
+                if cooldown.blocked:
+                    results.append(CandidateResult(
+                        signal, False,
+                        f"stop-loss cooldown active until {cooldown.locked_until}: {cooldown.reason}",
+                    ))
+                    continue
 
             decision = self.risk_gate.evaluate(signal, current_snapshot)
             if not decision.approved:
