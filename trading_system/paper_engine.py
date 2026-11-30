@@ -20,6 +20,8 @@ from trading_system.market_data.collector import MarketDataCollector
 from trading_system.market_data.models import Candle
 from trading_system.market_data.storage import CandleStore
 from trading_system.portfolio import ExitEvent, PaperPortfolio
+from trading_system.market_regime import classify_market_regime
+from trading_system.signal_filter import RegimeAwareSignalFilter, SignalFilterConfig
 from trading_system.strategies import StrategyEngine
 
 logger = logging.getLogger(__name__)
@@ -67,6 +69,8 @@ class PaperCycleReport:
     latest_completed_at: datetime | None = None
     cursor_at: datetime | None = None
     cursor_seeded: bool = False
+    signals_filter_accepted: int = 0
+    signals_filter_rejected: int = 0
 
 
 class PaperTradingEngine:
@@ -83,11 +87,15 @@ class PaperTradingEngine:
         history_limit: int = 500,
         process_existing_history: bool = False,
         max_holding_period_hours: float = 12.0,
+        signal_filter_mode: str = "shadow",
+        signal_filter_config: SignalFilterConfig | None = None,
     ) -> None:
         if history_limit < 50:
             raise ValueError("history_limit must be at least 50 candles")
         if max_holding_period_hours <= 0:
             raise ValueError("max_holding_period_hours must be positive")
+        if signal_filter_mode not in {"off", "shadow", "enforce"}:
+            raise ValueError("signal_filter_mode must be off, shadow or enforce")
         if coordinator.portfolio is not portfolio:
             raise ValueError("coordinator must use the engine's PaperPortfolio")
         if not getattr(coordinator.executor, "costs", None):
@@ -100,6 +108,8 @@ class PaperTradingEngine:
         self.history_limit = history_limit
         self.process_existing_history = process_existing_history
         self.max_holding_period = timedelta(hours=max_holding_period_hours)
+        self.signal_filter_mode = signal_filter_mode
+        self.signal_filter = RegimeAwareSignalFilter(signal_filter_config)
         self.state_path = str(Path(state_path))
         with self._connect() as db:
             db.execute("""
@@ -219,11 +229,31 @@ class PaperTradingEngine:
         signals_count = 0
         entries_count = 0
         skipped_existing_position = False
+        filter_accepted_count = 0
+        filter_rejected_count = 0
 
         for candle in pending:
             history = [item for item in completed if item.timestamp < candle.timestamp]
             signals = self.strategies.generate(history) if len(history) >= 2 else []
             signals_count += len(signals)
+            if signals and self.signal_filter_mode != "off":
+                closes = [item.close for item in history]
+                periods_per_year = max(1, round(365.25 * 24 * 3600 / duration.total_seconds()))
+                regime_result = classify_market_regime(
+                    closes, periods_per_year=periods_per_year
+                )
+                filter_result = self.signal_filter.apply(signals, regime_result.regime)
+                filter_accepted_count += len(filter_result.accepted)
+                filter_rejected_count += len(filter_result.rejected)
+                if filter_result.rejected:
+                    logger.info(
+                        "SIGNAL FILTER %s %s mode=%s regime=%s accepted=%d rejected=%d reasons=%s",
+                        symbol, candle.timestamp, self.signal_filter_mode,
+                        regime_result.regime.value, len(filter_result.accepted),
+                        len(filter_result.rejected), ";".join(filter_result.reasons),
+                    )
+                if self.signal_filter_mode == "enforce":
+                    signals = list(filter_result.accepted)
 
             # Queue entries when run_once is coordinating several markets.
             # This lets every market process its exits before any market takes
@@ -279,14 +309,18 @@ class PaperTradingEngine:
             candles_stored=stored_count, candles_available=len(candles),
             candles_completed=len(completed), latest_candle_at=latest_candle,
             latest_completed_at=latest_completed, cursor_at=final_cursor,
+            signals_filter_accepted=filter_accepted_count,
+            signals_filter_rejected=filter_rejected_count,
         )
         logger.info(
             "PAPER ENGINE DATA %s %s %s: stored=%d available=%d completed=%d "
-            "pending_processed=%d latest=%s latest_completed=%s cursor=%s",
+            "pending_processed=%d latest=%s latest_completed=%s cursor=%s "
+            "filter_mode=%s filter_accepted=%d filter_rejected=%d",
             market, symbol, timeframe, report.candles_stored,
             report.candles_available, report.candles_completed,
             report.candles_processed, report.latest_candle_at,
-            report.latest_completed_at, report.cursor_at,
+            report.latest_completed_at, report.cursor_at, self.signal_filter_mode,
+            report.signals_filter_accepted, report.signals_filter_rejected,
         )
         return report
 
