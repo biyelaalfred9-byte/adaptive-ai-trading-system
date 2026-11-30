@@ -49,6 +49,9 @@ def test_candle_rejects_invalid_ohlc():
     ({"volume": -1}, "invalid_value"),
 ])
 def test_service_rejects_invalid_ohlcv_before_returning(overrides, issue):
-    service = MarketDataService(crypto=FakeProvider([candle(0, **overrides)]))
+    invalid = candle(0)
+    # Bypass the model constructor so the service-level validator itself is tested.
+    object.__setattr__(invalid, next(iter(overrides)), next(iter(overrides.values())))
+    service = MarketDataService(crypto=FakeProvider([invalid]))
     with pytest.raises(ValueError, match=issue):
         service.candles("crypto", "BTC/USDT")
