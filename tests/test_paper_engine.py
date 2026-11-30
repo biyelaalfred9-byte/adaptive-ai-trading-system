@@ -277,3 +277,44 @@ def test_run_once_processes_all_exits_before_globally_ranking_entries(tmp_path):
     opened = {position.symbol for position in portfolio.open_positions()}
     assert opened == {"BNB/USDT", "SOL/USDT"}
     assert sum(report.entries_filled for report in reports) == 2
+
+
+
+def test_regime_filter_shadow_mode_records_decisions_without_blocking_entries(tmp_path):
+    candles = [
+        candle(T0),
+        candle(T0 + timedelta(hours=1)),
+        candle(T0 + timedelta(hours=2)),
+    ]
+    engine, portfolio = make_engine(tmp_path, candles)
+    engine.signal_filter_mode = "shadow"
+
+    report = engine.process_subscription(
+        market="crypto", symbol="BTC/USDT", timeframe="1h",
+        now=T0 + timedelta(hours=4),
+    )
+
+    assert report.signals_generated == 1
+    assert report.signals_filter_rejected == 1
+    assert report.entries_filled == 1
+    assert len(portfolio.open_positions()) == 1
+
+
+def test_regime_filter_enforce_mode_blocks_insufficient_history_signal(tmp_path):
+    candles = [
+        candle(T0),
+        candle(T0 + timedelta(hours=1)),
+        candle(T0 + timedelta(hours=2)),
+    ]
+    engine, portfolio = make_engine(tmp_path, candles)
+    engine.signal_filter_mode = "enforce"
+
+    report = engine.process_subscription(
+        market="crypto", symbol="BTC/USDT", timeframe="1h",
+        now=T0 + timedelta(hours=4),
+    )
+
+    assert report.signals_generated == 1
+    assert report.signals_filter_rejected == 1
+    assert report.entries_filled == 0
+    assert portfolio.open_positions() == []
