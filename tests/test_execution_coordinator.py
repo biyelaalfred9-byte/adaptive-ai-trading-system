@@ -155,8 +155,8 @@ def test_coordinator_records_fill_lifecycle_state():
 
 def test_coordinator_blocks_excess_correlated_portfolio_exposure(tmp_path):
     portfolio = PaperPortfolio(tmp_path / "exposure.db", starting_equity=10_000)
-    existing_order = OrderRequest("ETH/USDT", Side.BUY, 40, 100)
-    existing_fill = ExecutionResult("existing", "filled", 40, 100, simulated=True)
+    existing_order = OrderRequest("ETH/USDT", Side.BUY, 80, 100)
+    existing_fill = ExecutionResult("existing", "filled", 80, 100, simulated=True)
     portfolio.open_position(
         existing_order, existing_fill, datetime.now(timezone.utc), 90, 120
     )
