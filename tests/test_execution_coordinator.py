@@ -6,6 +6,7 @@ from trading_system.config import RiskConfig
 from trading_system.domain import ExecutionResult, Market, OrderRequest, Side, Signal
 from trading_system.execution.coordinator import PaperTradingCoordinator
 from trading_system.execution.paper import PaperExecutor
+from trading_system.execution.fill_manager import OrderStatus
 from trading_system.risk import RiskSnapshot
 from trading_system.portfolio import PaperPortfolio
 
@@ -141,3 +142,27 @@ def test_coordinator_blocks_new_entries_above_hard_drawdown_limit():
     assert "drawdown" in result.reason
     assert executor.orders == []
 
+
+
+def test_coordinator_records_fill_lifecycle_state():
+    result = PaperTradingCoordinator(RecordingExecutor()).process(
+        [make_signal()], {"BTC/USDT": 100}, make_snapshot()
+    )[0]
+    assert result.approved
+    assert result.order_state.status is OrderStatus.FILLED
+    assert result.order_state.filled_quantity == pytest.approx(result.order.quantity)
+
+
+def test_coordinator_blocks_excess_correlated_portfolio_exposure(tmp_path):
+    portfolio = PaperPortfolio(tmp_path / "exposure.db", starting_equity=10_000)
+    existing_order = OrderRequest("ETH/USDT", Side.BUY, 40, 100)
+    existing_fill = ExecutionResult("existing", "filled", 40, 100, simulated=True)
+    portfolio.open_position(
+        existing_order, existing_fill, datetime.now(timezone.utc), 90, 120
+    )
+    coordinator = PaperTradingCoordinator(RecordingExecutor(), portfolio=portfolio)
+    result = coordinator.process(
+        [make_signal()], {"BTC/USDT": 100}, make_snapshot()
+    )[0]
+    assert not result.approved
+    assert "portfolio exposure blocked" in result.reason
