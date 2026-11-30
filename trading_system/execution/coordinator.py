@@ -45,7 +45,7 @@ class PaperTradingCoordinator:
         self.risk_config = risk_config or RiskConfig()
         self.risk_gate = risk_gate or RiskGate(self.risk_config)
         self.portfolio = portfolio
-        self.exposure_guard = exposure_guard or PortfolioExposureGuard(max_fraction=0.30)
+        self.exposure_guard = exposure_guard or PortfolioExposureGuard(max_fraction=1.0)
         self.protection_config = protection_config or ProtectionConfig()
 
     def process(
