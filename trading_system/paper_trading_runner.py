@@ -143,6 +143,17 @@ def main() -> None:
             portfolio_state.current_drawdown * 100,
             portfolio_state.open_positions,
         )
+
+        if engine.coordinator.journal is not None:
+            frequency = engine.coordinator.journal.frequency_report()
+            logging.info(
+                "PAPER TRADE FREQUENCY trades=%d active_days=%d "
+                "avg_per_active_day=%.2f max_per_day=%d median_minutes_between_entries=%s",
+                frequency.trade_count, frequency.active_days,
+                frequency.average_trades_per_active_day,
+                frequency.maximum_trades_in_one_day,
+                frequency.median_minutes_between_entries,
+            )
         for position in engine.portfolio.open_positions():
             opened_at = position.opened_at
             if opened_at.tzinfo is None:
