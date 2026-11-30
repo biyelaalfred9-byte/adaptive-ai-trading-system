@@ -1,0 +1,36 @@
+name: Independent SMAOffsetOptV1 reproduction
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "research/reproduce_smaoffset_v1.py"
+      - ".github/workflows/reproduce-smaoffset-v1.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore public candle archive cache
+        uses: actions/cache@v4
+        with:
+          path: research/market-data/smaoffset
+          key: smaoffset-binance-5m-2023-2026-v1
+      - name: Download public 5m candles and run independent reproduction
+        run: python research/reproduce_smaoffset_v1.py
+      - name: Upload full report and individual trades
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smaoffset-v1-independent-reproduction
+          path: research/results/smaoffset/
+          if-no-files-found: warn
+          retention-days: 30
