@@ -15,6 +15,7 @@ from typing import Any, Sequence
 from trading_system.backtesting import Backtester, BacktestConfig
 from trading_system.execution.paper import PaperCostModel
 from trading_system.market_data.storage import CandleStore
+from trading_system.research_regime import regime_comparison_strategies
 from trading_system.strategies import (
     MeanReversionStrategy, MomentumStrategy, Strategy, TrendFollowingStrategy,
 )
@@ -116,12 +117,17 @@ class ResearchRunner:
         store: CandleStore,
         evaluator: WalkForwardEvaluator | None = None,
         strategies: Sequence[Strategy] | None = None,
+        include_regime_variants: bool = True,
     ):
         self.store = store
         self.evaluator = evaluator or WalkForwardEvaluator(
             Backtester(BacktestConfig())
         )
-        self.strategies = tuple(strategies or default_strategies())
+        base_strategies = tuple(strategies or default_strategies())
+        self.strategies = (
+            regime_comparison_strategies(base_strategies)
+            if include_regime_variants else base_strategies
+        )
         names = [strategy.name for strategy in self.strategies]
         if not names or len(names) != len(set(names)):
             raise ValueError("strategies must be non-empty and uniquely named")
