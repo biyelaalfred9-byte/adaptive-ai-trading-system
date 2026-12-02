@@ -70,3 +70,13 @@ All components are independent implementations. Status below reflects the paper-
 NostalgiaForInfinity V5 remains isolated due to GPL-3.0 lineage and unverified independent performance. Do not merge its strategy source into the core without a licensing decision and reproducible evidence.
 
 Paper/research only. Existing live-trading disablement remains unchanged. These modules have no credentials, broker adapters or live-order path.
+
+ 
+## 10. Regime-filter comparison harness
+
+- Added `trading_system.research_regime.RegimeFilteredStrategy` as a research-only wrapper.
+- Each baseline strategy is paired with a filtered copy. Both are evaluated on the same chronological folds, candle data, and configured transaction costs by the existing research runner.
+- The wrapper classifies only the latest completed candles available when a signal is generated. It does not read future candles or connect to the paper execution path.
+- Default behavior blocks high-volatility and insufficient-data regimes, rejects counter-trend signals, and permits only mean-reversion signals in ranges.
+- This is an experiment, not an assumed improvement. Compare trade count, after-cost PnL, profit factor, profitable-fold ratio, and worst-fold drawdown. A filter that merely reduces trades or worsens net results must not be promoted.
+- Baseline strategies remain in the comparison unchanged. Live trading remains disabled.
