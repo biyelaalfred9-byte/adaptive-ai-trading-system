@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 import time
 from collections import defaultdict
@@ -17,6 +16,11 @@ BASE = "https://data-api.polymarket.com"
 USER_AGENT = "polymarket-wallet-audit/0.1 (read-only research)"
 PAGE_SIZE = 500
 MAX_PAGES = 20
+DEFAULT_WALLETS = {
+    "rn1": "0x2005d16a84ceefa912d4e380cd32e7ff827875ea",
+    "sovereign": "0xee613b3fc183ee44f9da9c05f53e2da107e3debf",
+    "swisstony": "0x204f72f35326db932158cba6adff0b9a1da95e14",
+}
 
 
 def get_json(path: str, params: dict) -> list:
@@ -130,11 +134,11 @@ def audit(wallet: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--wallet", action="append", required=True, help="Full 0x wallet address; repeat for multiple wallets")
+    parser.add_argument("--wallet", action="append", help="Full 0x wallet address; repeat for multiple wallets (defaults to the three researched wallets)")
     parser.add_argument("--out", default="polymarket_wallet_audit.json")
     args = parser.parse_args()
     results, errors = [], []
-    for wallet in args.wallet:
+    for wallet in (args.wallet or list(DEFAULT_WALLETS.values())):
         try:
             results.append(audit(wallet))
         except Exception as exc:
