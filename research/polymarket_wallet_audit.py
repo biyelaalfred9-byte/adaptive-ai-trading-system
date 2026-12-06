@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Read-only Polymarket wallet audit. No signing keys, orders, or trading endpoints."""
+"""Read-only Polymarket Data API v2 wallet performance audit."""
 from __future__ import annotations
 
 import argparse
 import json
 import sys
 import time
-from collections import defaultdict
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-BASE = "https://data-api.polymarket.com"
-USER_AGENT = "polymarket-wallet-audit/0.1 (read-only research)"
+BASE = "https://data-api.polymarket.com/v2"
+USER_AGENT = "polymarket-wallet-audit/0.2 (read-only research)"
 PAGE_SIZE = 500
-MAX_PAGES = 20
+MAX_PAGES = 2000
 DEFAULT_WALLETS = {
     "rn1": "0x2005d16a84ceefa912d4e380cd32e7ff827875ea",
     "sovereign": "0xee613b3fc183ee44f9da9c05f53e2da107e3debf",
@@ -23,138 +22,140 @@ DEFAULT_WALLETS = {
 }
 
 
-def get_json(path: str, params: dict) -> list:
+def get_json(path: str, params: dict) -> dict:
     url = f"{BASE}{path}?{urlencode(params)}"
     req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
-        with urlopen(req, timeout=30) as response:
+        with urlopen(req, timeout=45) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError) as exc:
         raise RuntimeError(f"GET {path} failed: {exc}") from exc
-    if not isinstance(payload, list):
-        raise RuntimeError(f"Unexpected response from {path}: expected JSON list")
+    if not isinstance(payload, dict):
+        raise RuntimeError(f"Unexpected response from {path}: expected v2 JSON envelope")
     return payload
 
 
-def paginate(path: str, wallet: str, *, extra: dict | None = None) -> list:
-    rows, seen = [], set()
+def fetch_pages(path: str, params: dict) -> list[dict]:
+    rows, cursor = [], None
     for page in range(MAX_PAGES):
-        params = {"user": wallet, "limit": PAGE_SIZE, "offset": page * PAGE_SIZE}
-        params.update(extra or {})
-        batch = get_json(path, params)
-        if not batch:
-            break
-        fresh = []
-        for row in batch:
-            key = json.dumps(row, sort_keys=True, separators=(",", ":"))
-            if key not in seen:
-                seen.add(key)
-                fresh.append(row)
-        rows.extend(fresh)
-        if len(batch) < PAGE_SIZE:
-            break
+        query = dict(params)
+        query["limit"] = PAGE_SIZE
+        if cursor:
+            query["cursor"] = cursor
+        payload = get_json(path, query)
+        data = payload.get("data")
+        if not isinstance(data, list):
+            raise RuntimeError(f"Unexpected {path} response: missing data list")
+        rows.extend(row for row in data if isinstance(row, dict))
+        pagination = payload.get("pagination") or {}
+        cursor = pagination.get("next_cursor")
+        if not cursor or not pagination.get("has_more", bool(cursor)):
+            return rows
         time.sleep(0.15)
-    return rows
+    raise RuntimeError(f"{path} exceeded safety page cap ({MAX_PAGES}); refusing partial results")
 
 
-def num(row: dict, *keys: str) -> float:
+def n(row: dict, *keys: str) -> float | None:
     for key in keys:
-        try:
-            value = row.get(key)
-            if value is not None:
+        value = row.get(key)
+        if value is not None:
+            try:
                 return float(value)
-        except (TypeError, ValueError):
-            pass
-    return 0.0
+            except (TypeError, ValueError):
+                continue
+    return None
 
 
-def iso(ts: float) -> str:
-    if not ts:
-        return ""
-    try:
-        return datetime.fromtimestamp(ts, timezone.utc).isoformat()
-    except (ValueError, OverflowError, OSError):
-        return ""
-
-
-def audit(wallet: str) -> dict:
+def audit(name: str, wallet: str) -> dict:
     wallet = wallet.strip().lower()
     if not wallet.startswith("0x") or len(wallet) != 42:
         raise ValueError(f"Expected full 42-character 0x wallet address, got {wallet!r}")
 
-    closed = paginate("/closed-positions", wallet)
-    activity = paginate("/activity", wallet, extra={"type": "TRADE"})
+    closed = fetch_pages("/positions", {"user": wallet, "status": "CLOSED", "sort_by": "REALIZED_PNL", "sort_direction": "DESC"})
+    open_positions = fetch_pages("/positions", {"user": wallet, "status": "OPEN", "sort_by": "CURRENT_VALUE", "sort_direction": "DESC"})
+    pnl_payload = get_json("/user-pnl", {"user": wallet, "interval": "all", "fidelity": "1d"})
+    pnl_data = pnl_payload.get("data") or {}
+    points = pnl_data.get("points") or []
+    if not isinstance(points, list):
+        raise RuntimeError("/user-pnl response did not contain a points list")
 
-    # Closed-position endpoint is the settlement source. Activity is descriptive;
-    # summing trade notional is turnover, not profit or capital invested.
-    realized = [num(p, "realizedPnl", "realizedPNL") for p in closed]
-    total_pnl = sum(realized)
-    total_bought = sum(num(p, "totalBought", "total_bought") for p in closed)
-    winners = sum(1 for p in realized if p > 0)
-    losers = sum(1 for p in realized if p < 0)
-    closed_n = len(closed)
-    win_rate = winners / closed_n if closed_n else None
-    roi_on_closed_cost = total_pnl / total_bought if total_bought > 0 else None
+    realized_values = [n(p, "realized_pnl") for p in closed]
+    realized_values = [v for v in realized_values if v is not None]
+    total_realized = sum(realized_values)
+    winners = sum(v > 0 for v in realized_values)
+    losers = sum(v < 0 for v in realized_values)
+    closed_cost = sum(n(p, "total_cost_usdc", "entry_cost_usdc") or 0.0 for p in closed)
+    roi = total_realized / closed_cost if closed_cost > 0 else None
 
-    # A rough settlement-order drawdown proxy; API order is not guaranteed to be
-    # a complete chronological equity curve and is labelled accordingly.
-    ordered = sorted(closed, key=lambda p: num(p, "timestamp", "endDate", "closedAt"))
-    equity, peak, max_dd = 0.0, 0.0, 0.0
-    for p in ordered:
-        equity += num(p, "realizedPnl", "realizedPNL")
-        peak = max(peak, equity)
+    valid_points = [p for p in points if isinstance(p, dict) and n(p, "economic_pnl", "realized_pnl") is not None]
+    valid_points.sort(key=lambda p: n(p, "timestamp") or 0)
+    series_key = "economic_pnl" if any(n(p, "economic_pnl") is not None for p in valid_points) else "realized_pnl"
+    series = [(n(p, series_key), n(p, "timestamp")) for p in valid_points]
+    series = [(v, ts) for v, ts in series if v is not None]
+    peak = None
+    max_dd_usd = 0.0
+    max_dd_pct = 0.0
+    for value, _ in series:
+        peak = value if peak is None else max(peak, value)
+        dd = peak - value
+        max_dd_usd = max(max_dd_usd, dd)
         if peak > 0:
-            max_dd = max(max_dd, (peak - equity) / peak)
+            max_dd_pct = max(max_dd_pct, dd / peak)
 
-    sides = defaultdict(int)
-    activity_volume = 0.0
-    for row in activity:
-        sides[str(row.get("side", "UNKNOWN")).upper()] += 1
-        activity_volume += num(row, "usdcSize", "usdc_size", "size") if row.get("usdcSize") is not None else num(row, "size") * num(row, "price")
-
+    final_pnl = n(valid_points[-1], series_key) if valid_points else None
+    latest_point = valid_points[-1] if valid_points else {}
     return {
+        "wallet_name": name,
         "wallet": wallet,
-        "closed_positions": closed_n,
-        "winning_positions": winners,
-        "losing_positions": losers,
-        "win_rate": win_rate,
-        "realized_pnl_usd": total_pnl,
-        "closed_position_cost_basis_usd": total_bought,
-        "roi_on_closed_cost_basis": roi_on_closed_cost,
-        "max_drawdown_proxy": max_dd if closed_n else None,
-        "drawdown_note": "Proxy from cumulative realized PnL in API settlement-time order; not full account equity drawdown.",
-        "trade_activity_rows": len(activity),
-        "activity_sides": dict(sides),
-        "activity_turnover_usd_approx": activity_volume,
-        "data_note": "Closed positions provide realized settlement PnL. Activity turnover is not profit. Open positions, deposits, withdrawals, and wallet transfers are not included in ROI.",
-        "first_closed_timestamp_utc": iso(min((num(p, "timestamp", "endDate", "closedAt") for p in closed), default=0)),
-        "last_closed_timestamp_utc": iso(max((num(p, "timestamp", "endDate", "closedAt") for p in closed), default=0)),
+        "closed_positions_count": len(closed),
+        "winning_closed_positions": winners,
+        "losing_closed_positions": losers,
+        "closed_position_win_rate": winners / len(realized_values) if realized_values else None,
+        "closed_positions_realized_pnl_usd_sum": total_realized,
+        "closed_positions_cost_basis_usd": closed_cost,
+        "closed_positions_roi_on_cost_basis": roi,
+        "open_positions_count": len(open_positions),
+        "open_positions_current_value_usd": sum(n(p, "current_value") or 0.0 for p in open_positions),
+        "official_user_pnl_final_usd": final_pnl,
+        "official_user_pnl_component": series_key,
+        "official_user_pnl_last_point": latest_point,
+        "official_user_pnl_points": len(valid_points),
+        "official_user_pnl_max_drawdown_usd": max_dd_usd if series else None,
+        "official_user_pnl_max_drawdown_pct_of_prior_peak": max_dd_pct if series else None,
+        "pnl_series_first_timestamp": valid_points[0].get("timestamp") if valid_points else None,
+        "pnl_series_last_timestamp": latest_point.get("timestamp") if valid_points else None,
+        "interpretation_note": "Closed-position aggregates and official cumulative PnL series are separate views; do not add them. Position win rate is position-count weighted, not stake weighted. API PnL components can be null when unavailable.",
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--wallet", action="append", help="Full 0x wallet address; repeat for multiple wallets (defaults to the three researched wallets)")
+    parser.add_argument("--wallet", action="append", help="Full 0x wallet address; repeat for multiple wallets")
     parser.add_argument("--out", default="polymarket_wallet_audit.json")
     args = parser.parse_args()
+    selected = args.wallet or list(DEFAULT_WALLETS.items())
     results, errors = [], []
-    for wallet in (args.wallet or list(DEFAULT_WALLETS.values())):
+    for item in selected:
+        if isinstance(item, tuple):
+            name, wallet = item
+        else:
+            name, wallet = item[:10], item
         try:
-            results.append(audit(wallet))
+            results.append(audit(name, wallet))
         except Exception as exc:
-            errors.append({"wallet": wallet, "error": str(exc)})
+            errors.append({"wallet_name": name, "wallet": wallet, "error": str(exc)})
     report = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "mode": "READ_ONLY",
+        "data_api": "Polymarket Data API v2",
         "wallets": results,
         "errors": errors,
         "limitations": [
-            "This report does not infer strategy edge from wallet size or trade count.",
-            "Copy-delay tests require timestamped historical order-book data; wallet activity alone cannot establish executable delayed prices.",
-            "ROI denominator is closed-position cost basis, not deposits or average account equity.",
-            "API pagination is capped at 10,000 rows per endpoint in this starter audit; increase only after checking endpoint limits.",
-            "Wallet histories can include transfers, redemptions, partial closes, and data revisions; reconcile before treating metrics as investment evidence."
-        ]
+            "Historical copy-delay execution tests are not included; they require timestamped historical order-book depth and realistic queue/fill modelling.",
+            "Wallet PnL is reported by Polymarket's official PnL endpoint; attribution of specific strategy edge still requires trade-level reconstruction.",
+            "Closed-position win rate counts positions equally regardless of stake size.",
+            "Open-position value is a current snapshot and is not added to realized PnL.",
+        ],
     }
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
