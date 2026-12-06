@@ -1,0 +1,36 @@
+name: Polymarket Wallet Audit
+
+on:
+  push:
+    paths:
+      - ".github/workflows/polymarket-wallet-audit.yml"
+      - "research/polymarket_wallet_audit.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wallet-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run read-only Polymarket wallet audit
+        run: python research/polymarket_wallet_audit.py --out polymarket_wallet_audit.json
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: polymarket-wallet-audit
+          path: polymarket_wallet_audit.json
+          if-no-files-found: warn
+          retention-days: 14
