@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -47,6 +48,26 @@ class PatternSummary:
     average_forward_return_pct: float | None
     average_max_adverse_pct: float | None
     average_max_favorable_pct: float | None
+
+
+def _candle_duration(timeframe: str) -> timedelta:
+    value = timeframe.upper()
+    aliases = {"D": "1D", "W": "1W"}
+    value = aliases.get(value, value)
+    if value in {"M", "1M"}:
+        return timedelta(days=30)
+    match = re.fullmatch(r"([SMHDW])(\\d+)", value)
+    if match:
+        value = match.group(2) + match.group(1)
+    match = re.fullmatch(r"(\\d+)([SMHDW])", value)
+    if not match:
+        raise ValueError(f"unsupported candle timeframe: {timeframe}")
+    amount, unit = int(match.group(1)), match.group(2)
+    return {
+        "S": timedelta(seconds=amount), "M": timedelta(minutes=amount),
+        "H": timedelta(hours=amount), "D": timedelta(days=amount),
+        "W": timedelta(weeks=amount),
+    }[unit]
 
 
 def _log_return(a: float, b: float) -> float:
@@ -144,8 +165,8 @@ class PatternMemory:
             forward, adverse, favorable = self._outcome(future, window[-1].close)
             rows.append((
                 ordered[end].market, ordered[end].symbol, ordered[end].timeframe,
-                ordered[end].timestamp.astimezone(timezone.utc).isoformat(),
-                final.timestamp.astimezone(timezone.utc).isoformat(),
+                (ordered[end].timestamp + _candle_duration(ordered[end].timeframe)).astimezone(timezone.utc).isoformat(),
+                (final.timestamp + _candle_duration(final.timeframe)).astimezone(timezone.utc).isoformat(),
                 json.dumps(features, separators=(",", ":")),
                 forward, adverse, favorable,
             ))
@@ -169,7 +190,7 @@ class PatternMemory:
         if not candles:
             raise ValueError("query requires completed candles")
         query_candle = candles[-1]
-        query_time = query_candle.timestamp.astimezone(timezone.utc)
+        query_time = (query_candle.timestamp + _candle_duration(query_candle.timeframe)).astimezone(timezone.utc)
         vector = extract_features(candles)
         with self._connect() as db:
             rows = db.execute("""
