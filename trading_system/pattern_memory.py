@@ -56,10 +56,10 @@ def _candle_duration(timeframe: str) -> timedelta:
     value = aliases.get(value, value)
     if value in {"M", "1M"}:
         return timedelta(days=30)
-    match = re.fullmatch(r"([SMHDW])(\\d+)", value)
+    match = re.fullmatch(r"([SMHDW])(\d+)", value)
     if match:
         value = match.group(2) + match.group(1)
-    match = re.fullmatch(r"(\\d+)([SMHDW])", value)
+    match = re.fullmatch(r"(\d+)([SMHDW])", value)
     if not match:
         raise ValueError(f"unsupported candle timeframe: {timeframe}")
     amount, unit = int(match.group(1)), match.group(2)
