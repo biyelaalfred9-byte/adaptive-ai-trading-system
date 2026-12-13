@@ -41,9 +41,12 @@ jobs:
       - name: Install read-only market-data dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[crypto]"
+          python -m pip install -e ".[crypto,forex,ai]"
 
       - name: Run one paper-trading cycle
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OANDA_API_TOKEN: ${{ secrets.OANDA_API_TOKEN }}
         run: |
           mkdir -p state
           python -m trading_system.paper_trading_runner configs/paper-trading.github-actions.json --once
@@ -54,7 +57,8 @@ jobs:
           {
             echo "## Scheduled paper-trading run"
             echo "- Mode: paper only; no live orders"
-            echo "- Market data: public Binance candles"
+            echo "- Market data: public Binance candles; OANDA practice Forex when configured"
+            echo "- GPT-6.3 Astra: research commentary only when OPENAI_API_KEY is configured"
             echo "- State: SQLite cache (best-effort persistence)"
             echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
