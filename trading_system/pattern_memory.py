@@ -54,7 +54,7 @@ def _candle_duration(timeframe: str) -> timedelta:
     value = timeframe.upper()
     aliases = {"D": "1D", "W": "1W"}
     value = aliases.get(value, value)
-    if value in {"M", "1M"}:
+    if timeframe in {"M", "1M"}:
         return timedelta(days=30)
     match = re.fullmatch(r"([SMHDW])(\d+)", value)
     if match:
