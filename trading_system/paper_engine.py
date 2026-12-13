@@ -89,6 +89,7 @@ class PaperTradingEngine:
         max_holding_period_hours: float = 12.0,
         signal_filter_mode: str = "shadow",
         signal_filter_config: SignalFilterConfig | None = None,
+        ai_advisor=None,
     ) -> None:
         if history_limit < 50:
             raise ValueError("history_limit must be at least 50 candles")
@@ -110,6 +111,7 @@ class PaperTradingEngine:
         self.max_holding_period = timedelta(hours=max_holding_period_hours)
         self.signal_filter_mode = signal_filter_mode
         self.signal_filter = RegimeAwareSignalFilter(signal_filter_config)
+        self.ai_advisor = ai_advisor
         self.state_path = str(Path(state_path))
         with self._connect() as db:
             db.execute("""
@@ -236,6 +238,21 @@ class PaperTradingEngine:
             history = [item for item in completed if item.timestamp < candle.timestamp]
             signals = self.strategies.generate(history) if len(history) >= 2 else []
             signals_count += len(signals)
+            if signals and self.ai_advisor is not None:
+                try:
+                    commentary = self.ai_advisor.review(
+                        market=market, symbol=symbol, timeframe=timeframe,
+                        candles=history, signals=signals,
+                    )
+                    logger.info(
+                        "GPT RESEARCH ADVISORY %s %s %s: %s",
+                        market, symbol, candle.timestamp,
+                        str(commentary)[:3000],
+                    )
+                except Exception:
+                    # AI is an optional research sidecar. Failure must not
+                    # block deterministic risk checks or paper execution.
+                    logger.exception("GPT research advisory failed for %s %s", market, symbol)
             if signals and self.signal_filter_mode != "off":
                 closes = [item.close for item in history]
                 periods_per_year = max(1, round(365.25 * 24 * 3600 / duration.total_seconds()))
