@@ -65,12 +65,22 @@ def build_engine(config: dict[str, Any]) -> PaperTradingEngine:
     executor = PaperExecutor(costs)
     coordinator = PaperTradingCoordinator(executor, journal=journal, portfolio=portfolio)
     collector = MarketDataCollector(service, candle_store)
+    ai_advisor = None
+    ai_config = config.get("ai_advisor", {})
+    if ai_config.get("enabled", False):
+        if os.getenv("OPENAI_API_KEY"):
+            from trading_system.ai_advisor import AITradingAdvisor
+            ai_advisor = AITradingAdvisor(model=ai_config.get("model", "gpt-6.3-astra"))
+            logging.getLogger(__name__).info("GPT research advisor enabled: %s", ai_config.get("model", "gpt-6.3-astra"))
+        else:
+            logging.getLogger(__name__).warning("GPT advisor requested but OPENAI_API_KEY is missing; continuing without AI commentary")
     return PaperTradingEngine(
         collector, candle_store, portfolio, coordinator,
         state_path=config.get("engine_state_database", "paper_engine_state.sqlite3"),
         history_limit=int(config.get("history_limit", 500)),
         max_holding_period_hours=float(config.get("max_holding_period_hours", 12)),
         signal_filter_mode=config.get("signal_filter_mode", "shadow"),
+        ai_advisor=ai_advisor,
     )
 
 
@@ -88,6 +98,11 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     config = load_config(args.config)
+    if any(item["market"] == "forex" for item in config["subscriptions"]) and not os.getenv("OANDA_API_TOKEN"):
+        logging.warning("Forex subscriptions skipped: OANDA_API_TOKEN is not configured")
+        config["subscriptions"] = [item for item in config["subscriptions"] if item["market"] != "forex"]
+    if not config["subscriptions"]:
+        raise SystemExit("No active subscriptions: configure OANDA_API_TOKEN for Forex or retain crypto subscriptions")
     engine = build_engine(config)
     if args.once:
         reports = engine.run_once(config["subscriptions"])
