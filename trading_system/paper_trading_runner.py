@@ -140,9 +140,10 @@ def main() -> None:
         marks: dict[str, float] = {}
         mark_times: dict[str, datetime] = {}
         for position in engine.portfolio.open_positions():
-            for market in ("crypto", "forex"):
+            for subscription in config["subscriptions"]:
+                market = subscription["market"]
                 latest = engine.candle_store.get(
-                    market, position.symbol, "1h", limit=1
+                    market, position.symbol, subscription["timeframe"], limit=1
                 )
                 if latest:
                     marks[position.symbol] = latest[-1].close
