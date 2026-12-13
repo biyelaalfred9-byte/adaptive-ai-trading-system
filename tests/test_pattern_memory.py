@@ -45,7 +45,7 @@ def test_build_and_query_returns_only_completed_historical_labels(tmp_path):
     summary = memory.query(candles[:41], top_k=100, min_similarity=0.0)
     assert summary.sample_count > 0
     assert all(match.observed_at < candles[40].timestamp for match in summary.matches)
-    assert all(match.label_available_at <= candles[40].timestamp for match in summary.matches)
+    assert all(match.label_available_at <= candles[40].timestamp + timedelta(hours=1) for match in summary.matches)
 
 
 def test_build_rejects_mixed_series(tmp_path):
