@@ -275,3 +275,14 @@ Enable it from the repository's **Actions** tab if GitHub asks you to enable wor
 The four SQLite files are restored and saved using GitHub Actions cache under `state/`. Cache persistence is best-effort, not a durable database: caches can be evicted or unavailable. If state is lost, the engine's first run safely sets a fresh candle cursor instead of replaying the historical backfill, but the previous paper positions and journal will not be recovered. Download/export state regularly if you need durable records.
 
 This workflow is intended for this public repository, where standard GitHub-hosted runner usage is free. Keep it public to retain that free runner allowance; private-repository usage can consume the account's included Actions compute quota. Check GitHub's current [Actions billing documentation](https://docs.github.com/en/actions/concepts/billing-and-usage). No API keys or payment details are required for public Binance candle collection.
+
+
+## GPT-6.3 Astra research advisor (optional)
+
+The paper engine can call the OpenAI Responses API for independent commentary on a candidate after it is generated from completed candles. Configure `ai_advisor.enabled: true` and `OPENAI_API_KEY`; the default model is `gpt-6.3-astra`. Install with `pip install -e ".[ai,crypto,forex]"`.
+
+The advisor receives up to 80 completed OHLCV candles and the deterministic candidate details. It writes a structured research review to the run log. **It is commentary-only:** it cannot generate or modify signals, approve/reject trades, change risk settings, size positions, or submit orders. If the API is unavailable, the paper engine logs the error and continues with deterministic strategy and risk logic. API usage is billable; monitor your OpenAI API budget.
+
+The scheduled GitHub Actions workflow reads the repository secrets `OPENAI_API_KEY` and `OANDA_API_TOKEN`. Add these under Settings → Secrets and variables → Actions. If either secret is absent, AI commentary is disabled or Forex subscriptions are skipped respectively; crypto paper trading continues. OANDA practice access and instrument availability must be verified for your account and region.
+
+The scheduled configuration includes BTC/USDT, ETH/USDT, BNB/USDT, SOL/USDT and the EUR/USD, GBP/USD, USD/JPY and AUD/USD practice instruments. The workflow remains paper-only. No live broker adapter or live order route is added by this integration.
