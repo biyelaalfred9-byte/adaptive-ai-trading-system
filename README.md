@@ -286,3 +286,36 @@ The advisor receives up to 80 completed OHLCV candles and the deterministic cand
 The scheduled GitHub Actions workflow reads the repository secrets `OPENAI_API_KEY` and `OANDA_API_TOKEN`. Add these under Settings → Secrets and variables → Actions. If either secret is absent, AI commentary is disabled or Forex subscriptions are skipped respectively; crypto paper trading continues. OANDA practice access and instrument availability must be verified for your account and region.
 
 The scheduled configuration includes BTC/USDT, ETH/USDT, BNB/USDT, SOL/USDT and the EUR/USD, GBP/USD, USD/JPY and AUD/USD practice instruments. The workflow remains paper-only. No live broker adapter or live order route is added by this integration.
+
+
+## Chronological pattern memory (research-only)
+
+`trading_system.pattern_memory.PatternMemory` stores compact numerical vectors for completed OHLCV windows in SQLite and retrieves similar historical states using cosine similarity. It uses nine scale-independent features: 1/3/6/12-bar returns, 12-bar return volatility, average normalized range, latest candle body/range, relative volume and trend acceleration.
+
+Build an index from one market/symbol/timeframe series:
+
+```python
+from trading_system.market_data.storage import CandleStore
+from trading_system.pattern_memory import PatternMemory
+
+candles = CandleStore("market_data.sqlite3").get(
+    "crypto", "BTC/USDT", "1h", limit=20000
+)
+memory = PatternMemory("pattern_memory.sqlite3")
+indexed = memory.build(candles, horizon=6, lookback=24)
+print("indexed examples:", indexed)
+
+# Query only after the newest candle has closed.
+summary = memory.query(candles[-100:], top_k=20, min_similarity=0.80)
+print({
+    "sample_count": summary.sample_count,
+    "positive_return_rate": summary.positive_return_rate,
+    "average_forward_return_pct": summary.average_forward_return_pct,
+    "average_max_adverse_pct": summary.average_max_adverse_pct,
+    "average_max_favorable_pct": summary.average_max_favorable_pct,
+})
+```
+
+**Leakage controls:** feature vectors contain only the historical lookback window. Forward return and adverse/favorable excursions are stored separately as outcome labels. Labels become eligible only after the final forward candle has closed; queries filter on that availability timestamp and exclude observations at or after the query time. Build and query each market/symbol/timeframe separately. Evaluate chronologically with walk-forward splits; do not tune similarity thresholds on the final holdout.
+
+This first version is an offline research sidecar, not yet wired into the paper engine. It does not generate or approve signals, size positions, or execute orders. Similarity and historical hit rate are descriptive statistics, not a forecast or evidence of profitability. The module uses Python's standard library and the existing SQLite candle store; no vector database service or paid API is required.
