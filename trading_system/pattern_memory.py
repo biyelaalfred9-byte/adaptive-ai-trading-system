@@ -96,8 +96,9 @@ def extract_features(candles: Sequence[Candle]) -> tuple[float, ...]:
     mean_volume = sum(prior_volumes) / len(prior_volumes)
     volume_ratio = (last.volume / mean_volume - 1.0) if mean_volume > 0 else 0.0
     acceleration = r6 - (r12 / 2.0)
-    values = (r1, r3, r6, r12, volatility, recent_range, body_range,
-              volume_ratio, acceleration)
+    values = (r1 * 100.0, r3 * 100.0, r6 * 100.0, r12 * 100.0,
+              volatility * 100.0, recent_range * 100.0, body_range,
+              math.tanh(volume_ratio), acceleration * 100.0)
     if not all(math.isfinite(v) for v in values):
         raise ValueError("feature vector contains a non-finite value")
     return tuple(float(v) for v in values)
