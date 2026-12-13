@@ -34,8 +34,37 @@
       "symbol": "SOL/USDT",
       "timeframe": "1h",
       "limit": 100
+    },
+    {
+      "market": "forex",
+      "symbol": "EUR_USD",
+      "timeframe": "H1",
+      "limit": 100
+    },
+    {
+      "market": "forex",
+      "symbol": "GBP_USD",
+      "timeframe": "H1",
+      "limit": 100
+    },
+    {
+      "market": "forex",
+      "symbol": "USD_JPY",
+      "timeframe": "H1",
+      "limit": 100
+    },
+    {
+      "market": "forex",
+      "symbol": "AUD_USD",
+      "timeframe": "H1",
+      "limit": 100
     }
   ],
   "crypto_public_api_url": "https://data-api.binance.vision/api/v3",
-  "max_holding_period_hours": 12
+  "max_holding_period_hours": 12,
+  "ai_advisor": {
+    "enabled": true,
+    "model": "gpt-6.3-astra",
+    "role": "commentary_only"
+  }
 }
